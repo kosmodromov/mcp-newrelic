@@ -28,6 +28,15 @@ class TestEntitySearchHandler:
         assert "my-service" in text
         assert "MTIzNDU2Nzg5MA==" in text
         assert "APM" in text
+        mock_client.entities.entity_search.assert_called_once_with(
+            account_id="1234567",
+            name="my-service",
+            entity_type=None,
+            domain=None,
+            tags=None,
+            limit=25,
+            minimal_output=False,
+        )
 
     async def test_no_entities(self, mock_client, config):
         mock_client.entities.entity_search.return_value = []
