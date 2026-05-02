@@ -1,5 +1,6 @@
 """Tests for BaseNewRelicClient."""
 
+import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -250,6 +251,50 @@ class TestExecuteHttpRequestErrorHints:
 
         with pytest.raises(ValueError, match="GraphQL query failed"):
             await client._execute_http_request({"query": "test"})
+
+    async def test_graphql_errors_do_not_echo_sensitive_payloads(self, caplog):
+        client = BaseNewRelicClient(_make_config())
+        mock_response = MagicMock()
+        mock_response.json.return_value = {
+            "errors": [
+                {
+                    "message": "bad token NRAK-secret1234567890",
+                    "extensions": {
+                        "errorCode": "UNKNOWN:999",
+                        "variables": {
+                            "api_key": "NRAK-secret1234567890",
+                            "nrqlQuery": "SELECT * FROM Log",
+                        },
+                    },
+                }
+            ]
+        }
+        mock_response.raise_for_status = MagicMock()
+        client._http_client.post = AsyncMock(return_value=mock_response)
+
+        with caplog.at_level(logging.ERROR):
+            with pytest.raises(ValueError) as exc_info:
+                await client._execute_http_request({"query": "test"})
+
+        combined_output = f"{exc_info.value}\n{caplog.text}"
+        assert "NRAK-secret1234567890" not in combined_output
+        assert "variables" not in str(exc_info.value)
+        assert "[REDACTED]" in combined_output
+
+    async def test_payload_logging_redacts_secret_like_values(self, caplog):
+        cfg = _make_config()
+        cfg.log_payloads = True
+        client = BaseNewRelicClient(cfg)
+        mock_response = MagicMock()
+        mock_response.json.return_value = {"data": {"actor": {"account": {"nrql": {"results": []}}}}}
+        mock_response.raise_for_status = MagicMock()
+        client._http_client.post = AsyncMock(return_value=mock_response)
+
+        with caplog.at_level(logging.DEBUG):
+            await client.query_nrql("1234567", "SELECT 'NRAK-secret1234567890' FROM Log")
+
+        assert "NRAK-secret1234567890" not in caplog.text
+        assert "NRAK-[REDACTED]" in caplog.text
 
 
 class TestPaginateGraphql:

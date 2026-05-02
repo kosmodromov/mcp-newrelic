@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 
 from newrelic_mcp.config import NewRelicConfig
 from newrelic_mcp.server import NewRelicMCPServer
+from newrelic_mcp.utils.redaction import redact_sensitive
 
 # Load environment variables from .env file
 load_dotenv()
@@ -147,7 +148,7 @@ async def main():
     except KeyboardInterrupt:
         logger.info("Server stopped by user")
     except Exception as e:
-        logger.error(f"Server error: {e}")
+        logger.error("Server error: %s", redact_sensitive(str(e)))
         raise
 
 

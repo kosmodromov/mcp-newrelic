@@ -10,6 +10,7 @@ from typing import Any
 from ..types import ApiError
 from ..utils.error_handling import API_ERRORS, handle_api_error
 from ..utils.graphql_helpers import escape_nrql_string, extract_nrql_results
+from ..utils.redaction import redact_sensitive
 from .base_client import BaseNewRelicClient
 
 logger = logging.getLogger(__name__)
@@ -29,7 +30,7 @@ class MonitoringClient:
             result = await self._base.query_nrql(account_id, primary)
             return extract_nrql_results(result) or []
         except API_ERRORS as e:
-            logger.warning("%s primary query failed, trying fallback: %s", operation, e)
+            logger.warning("%s primary query failed, trying fallback: %s", operation, redact_sensitive(str(e)))
             try:
                 result = await self._base.query_nrql(account_id, fallback)
                 return extract_nrql_results(result) or []

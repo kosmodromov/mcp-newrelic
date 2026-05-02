@@ -4,6 +4,7 @@ from typing import Any
 
 from mcp.types import TextContent
 
+from ...utils.redaction import redact_sensitive
 from ...validators import InputValidator
 from .base import ToolHandlerStrategy
 
@@ -84,7 +85,7 @@ class DecodeEntityGuidHandler(ToolHandlerStrategy):
         try:
             decoded = self.client.base.decode_entity_guid(guid)
         except ValueError as e:
-            return self._create_error_response(str(e))
+            return self._create_error_response(redact_sensitive(str(e)))
 
         return self._create_success_response(
             f"Decoded entity GUID:\n"

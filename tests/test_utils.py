@@ -13,6 +13,7 @@ from newrelic_mcp.utils.error_handling import (
     handle_graphql_notification_errors,
 )
 from newrelic_mcp.utils.graphql_helpers import escape_nrql_string
+from newrelic_mcp.utils.redaction import redact_sensitive, summarize_graphql_errors
 from newrelic_mcp.utils.response_formatters import format_create_response
 
 
@@ -25,6 +26,11 @@ class TestHandleApiError:
     def test_stringifies_exception(self):
         result = handle_api_error("op", RuntimeError("something broke"))
         assert "something broke" in result.message
+
+    def test_redacts_secret_like_values(self):
+        result = handle_api_error("op", RuntimeError("failed with NRAK-secret1234567890"))
+        assert "NRAK-secret1234567890" not in result.message
+        assert "NRAK-[REDACTED]" in result.message
 
 
 class TestHandleGraphqlNotificationErrors:
@@ -51,6 +57,50 @@ class TestHandleGraphqlNotificationErrors:
         )
         assert isinstance(result, ApiError)
         assert "INVALID_PARAMETER" in result.message
+
+    def test_redacts_sensitive_notification_error(self):
+        result = handle_graphql_notification_errors(
+            {"errors": [{"__typename": "ValidationError", "description": "bad NRAK-secret1234567890"}]},
+            "create_channel",
+        )
+        assert isinstance(result, ApiError)
+        assert "NRAK-secret1234567890" not in result.message
+        assert "NRAK-[REDACTED]" in result.message
+
+
+class TestRedaction:
+    def test_redacts_sensitive_mapping_keys_and_values(self):
+        result = redact_sensitive(
+            {
+                "api_key": "NRAK-secret1234567890",
+                "nested": {"Authorization": "Bearer secret-token-1234567890"},
+                "message": "NEW_RELIC_API_KEY=NRAK-secret1234567890",
+            }
+        )
+
+        assert result["api_key"] == "[REDACTED]"
+        assert result["nested"]["Authorization"] == "[REDACTED]"
+        assert result["message"] == "NEW_RELIC_API_KEY=[REDACTED]"
+
+    def test_summarizes_graphql_errors_without_raw_variables(self):
+        result = summarize_graphql_errors(
+            [
+                {
+                    "message": "bad NRAK-secret1234567890",
+                    "extensions": {
+                        "errorCode": "UNKNOWN:999",
+                        "variables": {"api_key": "NRAK-secret1234567890"},
+                    },
+                }
+            ]
+        )
+
+        assert result == [
+            {
+                "message": "bad NRAK-[REDACTED]",
+                "extensions": {"errorCode": "UNKNOWN:999"},
+            }
+        ]
 
 
 class TestFormatResourceError:

@@ -13,6 +13,7 @@ import httpx
 from ..config import NewRelicConfig
 from ..types import ApiError, DecodedEntityGuid, PaginatedResult
 from ..utils.graphql_helpers import extract_nested_data
+from ..utils.redaction import redact_sensitive, summarize_graphql_errors
 
 logger = logging.getLogger(__name__)
 
@@ -52,12 +53,16 @@ class BaseNewRelicClient:
 
         if "errors" in result:
             errors = result["errors"]
-            logger.error("GraphQL errors: %s", errors)
+            safe_errors = summarize_graphql_errors(errors)
+            if self.config.payload_logging_enabled:
+                logger.error("GraphQL errors: %s", redact_sensitive(errors))
+            else:
+                logger.error("GraphQL errors: %s", safe_errors)
             hint = ""
             if errors and isinstance(errors, list):
                 error_code = errors[0].get("extensions", {}).get("errorCode", "")
                 hint = _NRQL_ERROR_HINTS.get(error_code, "")
-            msg = f"GraphQL query failed: {errors}"
+            msg = f"GraphQL query failed: {safe_errors}"
             if hint:
                 msg += f"\nHint: {hint}"
             raise ValueError(msg)
@@ -71,7 +76,7 @@ class BaseNewRelicClient:
         mutation_result: dict[str, Any] = result.get("data", {}).get(mutation_key, {})
         errors = mutation_result.get("errors")
         if errors:
-            return ApiError(f"{error_message}: {errors}")
+            return ApiError(f"{error_message}: {redact_sensitive(errors)}")
         if not mutation_result:
             return ApiError(error_message)
         return mutation_result
@@ -97,10 +102,10 @@ class BaseNewRelicClient:
         }
 
         if self.config.payload_logging_enabled:
-            logger.debug("Executing NRQL query: %s", query)
+            logger.debug("Executing NRQL query: %s", redact_sensitive(query))
         result = await self._execute_http_request(graphql_query)
         if self.config.payload_logging_enabled:
-            logger.debug("Query result: %s", result)
+            logger.debug("Query result: %s", redact_sensitive(result))
         return result
 
     @staticmethod
@@ -176,7 +181,7 @@ class BaseNewRelicClient:
                 return ApiError(f"Entity not found for GUID: {guid}")
             return entity
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
-            return ApiError(f"Failed to get entity: {e}")
+            return ApiError(f"Failed to get entity: {redact_sensitive(str(e))}")
 
     async def execute_graphql(self, query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
         """Execute a GraphQL query with optional variables"""

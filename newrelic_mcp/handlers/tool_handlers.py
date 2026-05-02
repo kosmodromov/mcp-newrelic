@@ -9,6 +9,7 @@ from ..client import NewRelicClient
 from ..client.base_client import BaseNewRelicClient
 from ..config import NewRelicConfig
 from ..types import ToolError
+from ..utils.redaction import redact_sensitive
 from ..validators import ValidationError
 from .strategies.alerts import (
     CreateAlertPolicyHandler,
@@ -190,10 +191,11 @@ class ToolHandlers:
             return await self._strategies[name].handle(arguments, account_id)
 
         except (ValidationError, ToolError) as e:
-            return [TextContent(type="text", text=f"Error: {e}")]
+            return [TextContent(type="text", text=f"Error: {redact_sensitive(str(e))}")]
         except Exception as e:
-            logger.error("Error calling tool %s: %s", name, e)
-            return [TextContent(type="text", text=f"Error executing {name}: {str(e)}")]
+            message = redact_sensitive(str(e))
+            logger.error("Error calling tool %s: %s", name, message)
+            return [TextContent(type="text", text=f"Error executing {name}: {message}")]
 
     def _validate_tool_access(self, name: str) -> str | None:
         allowed_tools = self.config.effective_allowed_tools
